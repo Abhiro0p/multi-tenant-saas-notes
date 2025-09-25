@@ -1,4 +1,5 @@
-import jwt from 'jsonwebtoken'
+import { sign, verify, decode, SignOptions } from 'jsonwebtoken'
+import type { Secret } from 'jsonwebtoken'
 
 export interface JWTPayload {
   userId: string
@@ -10,28 +11,53 @@ export interface JWTPayload {
   exp?: number
 }
 
-const JWT_SECRET = process.env.JWT_SECRET!
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d'
+const JWT_SECRET_ENV = process.env.JWT_SECRET
+
+if (!JWT_SECRET_ENV) {
+  throw new Error('JWT_SECRET environment variable is required')
+}
+
+const JWT_SECRET: Secret = JWT_SECRET_ENV
+// Convert string duration to seconds for TypeScript compatibility
+const getExpiresInSeconds = (duration: string): number => {
+  switch (duration) {
+    case '1h': return 3600
+    case '24h': return 86400
+    case '7d': return 604800
+    case '30d': return 2592000
+    default: return 604800 // default to 7 days
+  }
+}
+const JWT_EXPIRES_IN_SECONDS = getExpiresInSeconds(process.env.JWT_EXPIRES_IN || '7d')
 
 export function signJWT(payload: Omit<JWTPayload, 'iat' | 'exp'>): string {
-  return jwt.sign(payload, JWT_SECRET, {
-    expiresIn: JWT_EXPIRES_IN,
+  return sign(payload, JWT_SECRET, {
+    expiresIn: JWT_EXPIRES_IN_SECONDS,
   })
 }
 
-export async function verifyJWT(token: string): Promise<JWTPayload | null> {
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET) as JWTPayload
-    return decoded
-  } catch (error) {
-    console.error('JWT verification failed:', error)
-    return null
-  }
+export function verifyJWT(token: string): Promise<JWTPayload | null> {
+  return new Promise((resolve) => {
+    verify(token, JWT_SECRET, (err, decoded) => {
+      if (err) {
+        console.error('JWT verification failed:', err)
+        resolve(null)
+      } else {
+        resolve(decoded as JWTPayload)
+      }
+    })
+  })
 }
 
 export function decodeJWT(token: string): JWTPayload | null {
   try {
-    return jwt.decode(token) as JWTPayload
+    const decoded = decode(token)
+    
+    if (!decoded || typeof decoded === 'string') {
+      return null
+    }
+    
+    return decoded as JWTPayload
   } catch (error) {
     console.error('JWT decode failed:', error)
     return null
